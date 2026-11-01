@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WorkBuddy Cleaner</title>
+<style>
+  :root {
+    --bg: #f6f6f3;
+    --card: #ffffff;
+    --text: #232320;
+    --muted: #6d6c65;
+    --line: #e7e5de;
+    --blue: #185FA5;
+    --blue-bg: #e9f2fa;
+    --green: #3B6D11;
+    --green-bg: #edf5e4;
+    --amber: #BA7517;
+    --amber-bg: #fbf2e1;
+    --red: #A32D2D;
+    --red-bg: #fcecec;
+    --gray-bg: #f1efe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app { max-width: 1120px; margin: 0 auto; padding: 32px 24px 140px; }
+
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  h1 { font-size: 21px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .sub { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .sub code { background: var(--gray-bg); padding: 1px 6px; border-radius: 4px; font-family: "SF Mono", Menlo, monospace; font-size: 11.5px; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 13px 16px; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .stat .v { font-size: 20px; font-weight: 600; margin-top: 2px; letter-spacing: -0.01em; }
+  .stat .v.accent { color: var(--blue); }
+  .stat .v.warn { color: var(--red); }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip {
+    background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 13px; font-size: 12.5px; color: var(--muted); cursor: pointer;
+    transition: all .12s; user-select: none;
+  }
+  .chip:hover { border-color: #cfccc2; color: var(--text); }
+  .chip.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .spacer { flex: 1; }
+  .linkbtn {
+    background: none; border: none; color: var(--blue); font-size: 12.5px;
+    cursor: pointer; padding: 4px 6px; font-family: inherit;
+  }
+  .linkbtn:hover { text-decoration: underline; }
+
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+
+  .chartcard { padding: 18px 20px; margin-bottom: 16px; }
+  .charthead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .charthead b { font-size: 13px; font-weight: 500; }
+  .chartsub { font-size: 12px; color: var(--muted); }
+  .chartbody { display: flex; gap: 30px; align-items: center; flex-wrap: wrap; }
+  .donutwrap { flex: 0 0 auto; }
+  .legend { flex: 0 1 620px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 30px; }
+  .lgitem { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; max-width: 292px; }
+  .lgdot { width: 9px; height: 9px; border-radius: 2px; flex: 0 0 auto; }
+  .lgname { font-family: "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .lgpct { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; padding-left: 8px; }
+  .demoTag { background: var(--amber-bg); color: var(--amber); font-size: 11.5px; padding: 3px 10px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    text-align: left; font-weight: 500; font-size: 12px; color: var(--muted);
+    padding: 11px 14px; border-bottom: 1px solid var(--line); background: #fbfbf9; white-space: nowrap;
+  }
+  tbody tr { border-bottom: 1px solid var(--line); transition: background .1s; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: #fcfcfa; }
+  tbody tr.sel { background: var(--blue-bg); }
+  td { padding: 11px 14px; vertical-align: middle; }
+  .cbox { width: 34px; }
+  input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; accent-color: var(--blue); }
+  .name { font-weight: 500; font-family: "SF Mono", Menlo, monospace; font-size: 12.5px; }
+  .path { color: #a29f96; font-size: 11.5px; font-family: "SF Mono", Menlo, monospace; margin-top: 1px; }
+  .task { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .size { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .numb { text-align: right; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .nm { color: var(--amber); font-weight: 500; }
+  .nm.zero { color: #b9b7ae; font-weight: 400; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .t-working { background: var(--blue-bg); color: var(--blue); }
+  .t-completed { background: var(--gray-bg); color: var(--muted); }
+  .t-archived { background: var(--amber-bg); color: var(--amber); }
+  .t-deleted { background: var(--red-bg); color: var(--red); }
+  .t-none { background: var(--gray-bg); color: #a8a69d; }
+  .rowbtn {
+    background: none; border: 1px solid var(--line); border-radius: 6px;
+    font-size: 11.5px; color: var(--muted); padding: 3px 8px; cursor: pointer; font-family: inherit;
+    white-space: nowrap;
+  }
+  .rowbtn:hover { border-color: var(--blue); color: var(--blue); }
+  .rowbtn.warn:hover { border-color: var(--amber); color: var(--amber); }
+
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    background: rgba(255,255,255,.94);
+    backdrop-filter: saturate(180%) blur(12px);
+    border-top: 1px solid var(--line);
+    padding: 14px 24px;
+  }
+  .footin { max-width: 1120px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  .footinfo { font-size: 13px; color: var(--muted); }
+  .footinfo b { color: var(--text); font-weight: 600; }
+  button.act {
+    border-radius: 8px; padding: 8px 16px; font-size: 13px; font-family: inherit;
+    cursor: pointer; border: 1px solid var(--line); background: #fff; color: var(--text);
+    transition: all .12s; white-space: nowrap;
+  }
+  button.act:hover:not(:disabled) { border-color: #cfccc2; }
+  button.act:disabled { opacity: .45; cursor: not-allowed; }
+  button.danger { background: var(--red); border-color: var(--red); color: #fff; }
+  button.danger:hover:not(:disabled) { background: #8e2626; border-color: #8e2626; }
+
+  .mask {
+    position: fixed; inset: 0; background: rgba(20,20,18,.42);
+    display: none; align-items: center; justify-content: center; z-index: 50; padding: 24px;
+  }
+  .mask.on { display: flex; }
+  .modal {
+    background: #fff; border-radius: 16px; width: 100%; max-width: 560px;
+    padding: 24px 26px; max-height: 84vh; display: flex; flex-direction: column;
+  }
+  .modal.wide { max-width: 720px; }
+  .modal h2 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
+  .modal p { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+  .mlist { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: 300px; margin-bottom: 14px; }
+  .mitem { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: 12.5px; border-bottom: 1px solid var(--line); }
+  .mitem:last-child { border-bottom: none; }
+  .mitem .l { font-family: "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mitem .r { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mfoot { display: flex; justify-content: flex-end; gap: 10px; }
+  .mhint { background: var(--amber-bg); color: #6f4c11; font-size: 12.5px; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; }
+  .kv { display: grid; grid-template-columns: 78px 1fr; gap: 6px 12px; font-size: 12.5px; margin-bottom: 14px; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-family: "SF Mono", Menlo, monospace; word-break: break-all; }
+  .sect { font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+  .hrow { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .hrow:last-child { border-bottom: none; }
+  .hrow .grow { flex: 1; min-width: 0; }
+  .hrow .nm2 { font-family: "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hrow .meta { color: var(--muted); font-size: 11.5px; }
+
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%) translateY(16px);
+    bottom: 92px; background: #232320; color: #fff; font-size: 13px;
+    padding: 10px 20px; border-radius: 10px; opacity: 0; pointer-events: none;
+    transition: all .22s; z-index: 60; max-width: 80vw;
+  }
+  .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .empty { padding: 48px; text-align: center; color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .col-files, .col-age, .col-nm { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>WorkBuddy Cleaner<span class="demoTag" id="demoTag" style="display:none">演示模式</span></h1>
+      <p class="sub">只扫描 <code id="rootPath">~/WorkBuddy</code> · 删除先进回收站，可还原</p>
+    </div>
+    <button class="act" id="btnHistory">删除记录</button>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="k">文件夹</div><div class="v" id="stCount">–</div></div>
+    <div class="stat"><div class="k">总占用</div><div class="v" id="stTotal">–</div></div>
+    <div class="stat"><div class="k">已选项目</div><div class="v accent" id="stSel">0</div></div>
+    <div class="stat"><div class="k">可释放</div><div class="v warn" id="stFree">0 B</div></div>
+  </div>
+
+  <div class="panel chartcard">
+    <div class="charthead"><b>体积构成</b><span class="chartsub" id="chartSub">按文件夹占用比例</span></div>
+    <div class="chartbody">
+      <div class="donutwrap"><svg id="donut" width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="文件夹体积构成环形图"></svg></div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <span class="chip on" data-filter="all">全部</span>
+    <span class="chip" data-filter="nm">含依赖包</span>
+    <span class="chip" data-filter="big">10 MB 以上</span>
+    <span class="chip" data-filter="orphan">无对应任务</span>
+    <span class="chip" data-filter="deleted">已删任务</span>
+    <span class="spacer"></span>
+    <button class="linkbtn" id="btnAll">全选可见</button>
+    <button class="linkbtn" id="btnNone">清空选择</button>
+    <button class="linkbtn" id="btnRescan">重新扫描</button>
+  </div>
+
+  <div class="panel">
+    <table>
+      <thead>
+        <tr>
+          <th class="cbox"></th>
+          <th>文件夹</th>
+          <th class="size" style="text-align:right">大小</th>
+          <th class="numb col-files">文件数</th>
+          <th class="numb col-nm">依赖包</th>
+          <th class="numb col-age">闲置</th>
+          <th>状态</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" style="display:none">这个目录很干净，没有需要清理的文件夹。</div>
+  </div>
+</div>
+
+<footer>
+  <div class="footin">
+    <div class="footinfo">已选 <b id="fSel">0</b> 项 · 合计 <b id="fSize">0 B</b></div>
+    <div class="spacer"></div>
+    <button class="act" id="btnOpenTrash">打开回收站</button>
+    <button class="act" id="btnNm" disabled>只删依赖包</button>
+    <button class="act danger" id="btnTrash" disabled>移入回收站</button>
+  </div>
+</footer>
+
+<div class="mask" id="mask">
+  <div class="modal">
+    <h2 id="mTitle">确认</h2>
+    <p id="mSub"></p>
+    <div class="mhint">删除后进入本工具回收站，可在「删除记录」里一键还原。</div>
+    <div class="mlist" id="mList"></div>
+    <div class="mfoot">
+      <button class="act" id="mCancel">取消</button>
+      <button class="act danger" id="mOk">确认</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="detailMask">
+  <div class="modal wide">
+    <h2 id="dTitle">文件夹详情</h2>
+    <div class="kv" id="dMeta"></div>
+    <div class="sect" id="dNmSect" style="display:none">依赖包</div>
+    <div class="mlist" id="dNm" style="display:none"></div>
+    <div class="sect">最大的文件</div>
+    <div class="mlist" id="dFiles"></div>
+    <div class="mfoot">
+      <button class="act" id="dClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="historyMask">
+  <div class="modal wide">
+    <h2>删除记录</h2>
+    <p>删除的项目保存在回收站，可直接还原；清空回收站才会真正释放磁盘空间。</p>
+    <div class="mlist" id="hList" style="max-height:360px"></div>
+    <div class="mfoot">
+      <button class="act" id="hPurge">清空回收站</button>
+      <button class="act" id="hClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = { items: [], selected: new Set(), filter: 'all', pending: null, history: [] };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PALETTE = ['#185FA5','#3F8FCB','#6FB0DD','#A3CEEC','#BA7517','#DB9C4C','#8C897C'];
+
+function renderChart() {
+  const items = state.items.filter(i => i.size > 0).sort((a, b) => b.size - a.size);
+  const svg = $('donut'), legend = $('legend');
+  const total = items.reduce((a, b) => a + b.size, 0);
+
+  if (!total) {
+    svg.innerHTML = '';
+    legend.innerHTML = '<div class="lgitem" style="color:var(--muted)">暂无可统计的数据</div>';
+    $('chartSub').textContent = '';
+    return;
+  }
+
+  const segs = items.slice(0, 6).map(i => ({ name: i.name, value: i.size }));
+  const rest = items.slice(6).reduce((a, b) => a + b.size, 0);
+  if (rest > 0) segs.push({ name: '其他 ' + (items.length - 6) + ' 项', value: rest });
+
+  const CX = 75, CY = 75, R = 54, SW = 20, C = 2 * Math.PI * R;
+  let off = 0, out = '';
+  segs.forEach((s, i) => {
+    const full = s.value / total * C;
+    const len = full > 8 ? full - 2 : full;
+    const color = PALETTE[i % PALETTE.length];
+    out += '<circle cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="none" stroke="' + color +
+      '" stroke-width="' + SW + '" stroke-dasharray="' + len + ' ' + (C - len) +
+      '" stroke-dashoffset="' + (-off) + '" transform="rotate(-90 ' + CX + ' ' + CY + ')">' +
+      '<title>' + esc(s.name) + ' · ' + human(s.value) + '</title></circle>';
+    off += full;
+  });
+  out += '<text x="75" y="72" text-anchor="middle" font-size="15" font-weight="600" fill="#232320">' + human(total) + '</text>';
+  out += '<text x="75" y="91" text-anchor="middle" font-size="11" fill="#6d6c65">' + items.length + ' 个文件夹</text>';
+  svg.innerHTML = out;
+
+  legend.innerHTML = segs.map((s, i) => {
+    const p = s.value / total * 100;
+    const pct = p < 0.1 ? '<0.1%' : p.toFixed(1) + '%';
+    return '<div class="lgitem"><span class="lgdot" style="background:' + PALETTE[i % PALETTE.length] + '"></span>' +
+      '<span class="lgname">' + esc(s.name) + '</span>' +
+      '<span class="lgpct">' + pct + '</span></div>';
+  }).join('');
+
+  $('chartSub').textContent = '共 ' + human(total) + ' · 最大一项占 ' + (items[0].size / total * 100).toFixed(0) + '%';
+}
+
+function human(n) {
+  if (n < 1024) return n + ' B';
+  n /= 1024;
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  for (let i = 0; i < u.length; i++) {
+    if (n < 1024 || i === u.length - 1) return n.toFixed(1) + ' ' + u[i];
+    n /= 1024;
+  }
+}
+function fmtDate(ts) {
+  const d = new Date(ts * 1000), p = x => String(x).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function statusTag(it) {
+  if (!it.task) return '<span class="tag t-none">无对应任务</span>';
+  if (it.deleted) return '<span class="tag t-deleted">已删任务</span>';
+  const m = { working: ['t-working','进行中'], completed: ['t-completed','已完成'], archived: ['t-archived','已归档'] };
+  const v = m[it.status] || ['t-completed', it.status || '未知'];
+  return '<span class="tag ' + v[0] + '">' + v[1] + '</span>';
+}
+function visible() {
+  return state.items.filter(it => {
+    if (state.filter === 'nm') return it.nmSize > 0;
+    if (state.filter === 'big') return it.size >= 10 * 1024 * 1024;
+    if (state.filter === 'orphan') return !it.task;
+    if (state.filter === 'deleted') return it.deleted;
+    return true;
+  });
+}
+
+function render() {
+  const rows = visible();
+  $('rows').innerHTML = rows.map(it => {
+    const on = state.selected.has(it.name);
+    const nmTxt = it.nmSize > 0 ? human(it.nmSize) : '–';
+    const nmCls = it.nmSize > 0 ? 'nm' : 'nm zero';
+    const dis = it.protected ? 'disabled' : '';
+    const acts = it.protected
+      ? '<span class="tag t-none">受保护</span>'
+      : '<button class="rowbtn" data-detail="' + esc(it.name) + '">详情</button>' +
+        (it.nmSize > 0 ? ' <button class="rowbtn warn" data-nm="' + esc(it.name) + '">清依赖</button>' : '');
+    return '<tr data-name="' + esc(it.name) + '" class="' + (on ? 'sel' : '') + '">' +
+      '<td class="cbox"><input type="checkbox" ' + dis + (on ? ' checked' : '') + ' data-cb="' + esc(it.name) + '"></td>' +
+      '<td><div class="name">' + esc(it.name) + '</div>' +
+      '<div class="path">' + esc(it.path) + '</div>' +
+      '<div class="task">' + esc(it.task || '（没有对应的任务记录）') + '</div></td>' +
+      '<td class="size">' + (it.size > 0 ? human(it.size) : '空') + '</td>' +
+      '<td class="numb col-files">' + it.files + '</td>' +
+      '<td class="numb col-nm ' + nmCls + '">' + nmTxt + '</td>' +
+      '<td class="numb col-age">' + it.ageDays + ' 天</td>' +
+      '<td>' + statusTag(it) + '</td>' +
+      '<td style="text-align:right">' + acts + '</td></tr>';
+  }).join('');
+  $('empty').style.display = rows.length ? 'none' : 'block';
+  $('stCount').textContent = state.items.length;
+  $('stTotal').textContent = human(state.items.reduce((a, b) => a + b.size, 0));
+  renderChart();
+  refreshFoot();
+}
+
+function refreshFoot() {
+  let size = 0, nm = 0;
+  state.items.forEach(it => {
+    if (state.selected.has(it.name)) { size += it.size; nm += it.nmSize; }
+  });
+  $('stSel').textContent = state.selected.size;
+  $('stFree').textContent = human(size);
+  $('fSel').textContent = state.selected.size;
+  $('fSize').textContent = human(size);
+  $('btnTrash').disabled = state.selected.size === 0;
+  $('btnNm').disabled = nm === 0;
+}
+
+async function load() {
+  try {
+    const d = await (await fetch('/api/scan')).json();
+    state.items = d.items || [];
+    $('rootPath').textContent = d.root || '~/WorkBuddy';
+    $('demoTag').style.display = d.demo ? 'inline-block' : 'none';
+    state.selected.clear();
+    render();
+  } catch (e) { toast('读取失败：' + e.message); }
+}
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('on'), 2600);
+}
+
+document.addEventListener('change', e => {
+  const name = e.target.dataset.cb;
+  if (!name || e.target.disabled) return;
+  if (e.target.checked) state.selected.add(name); else state.selected.delete(name);
+  e.target.closest('tr').classList.toggle('sel', e.target.checked);
+  refreshFoot();
+});
+
+document.addEventListener('click', e => {
+  const d = e.target.dataset.detail;
+  if (d) return openDetail(d);
+  const n = e.target.dataset.nm;
+  if (n) return openModal('node_modules', [n]);
+});
+
+document.querySelectorAll('.chip').forEach(c => {
+  c.onclick = () => {
+    document.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+    c.classList.add('on');
+    state.filter = c.dataset.filter;
+    render();
+  };
+});
+
+$('btnAll').onclick = () => { visible().filter(i => !i.protected).forEach(i => state.selected.add(i.name)); render(); };
+$('btnNone').onclick = () => { state.selected.clear(); render(); };
+$('btnRescan').onclick = () => load();
+$('btnOpenTrash').onclick = () => post('/api/action', { action: 'open_trash' });
+$('btnTrash').onclick = () => openModal('trash', [...state.selected]);
+$('btnNm').onclick = () => openModal('node_modules', state.items.filter(i => state.selected.has(i.name) && i.nmSize > 0).map(i => i.name));
+
+async function post(url, body) {
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+async function openDetail(name) {
+  $('dTitle').textContent = name;
+  $('dMeta').innerHTML = '<div class="k">读取中</div><div class="v">…</div>';
+  $('dFiles').innerHTML = '';
+  $('dNm').style.display = 'none';
+  $('dNmSect').style.display = 'none';
+  $('detailMask').classList.add('on');
+  const d = await (await fetch('/api/files?name=' + encodeURIComponent(name) + '&limit=12')).json();
+  if (!d.ok) { $('dMeta').innerHTML = '<div class="k">错误</div><div class="v">' + esc(d.error) + '</div>'; return; }
+  const it = state.items.find(x => x.name === name) || {};
+  $('dMeta').innerHTML =
+    '<div class="k">完整路径</div><div class="v">' + esc(d.path) + '</div>' +
+    '<div class="k">合计</div><div class="v">' + human(it.size || 0) + ' · ' + (it.files || 0) + ' 个文件</div>' +
+    '<div class="k">最后修改</div><div class="v">' + (it.mtime ? fmtDate(it.mtime) : '–') + '</div>' +
+    '<div class="k">任务</div><div class="v">' + esc(it.task || '（无）') + '</div>';
+  const nms = d.nodeModules || [];
+  if (nms.length) {
+    $('dNmSect').style.display = 'block';
+    $('dNm').style.display = 'block';
+    $('dNm').innerHTML = nms.map(n => '<div class="mitem"><span class="l">' + esc(n.rel) + '</span><span class="r">' + human(n.size) + '</span></div>').join('');
+  }
+  const files = d.files || [];
+  $('dFiles').innerHTML = files.length
+    ? files.map(f => '<div class="mitem"><span class="l">' + esc(f.rel) + '</span><span class="r">' + human(f.size) + '</span></div>').join('')
+    : '<div class="mitem"><span class="l">空文件夹</span><span class="r">–</span></div>';
+}
+$('dClose').onclick = () => $('detailMask').classList.remove('on');
+
+async function openHistory() {
+  $('historyMask').classList.add('on');
+  $('hList').innerHTML = '<div class="mitem"><span class="l">读取中…</span></div>';
+  const d = await (await fetch('/api/history')).json();
+  state.history = (d.records || []).slice().reverse();
+  if (!state.history.length) {
+    $('hList').innerHTML = '<div class="mitem"><span class="l">还没有删除记录</span></div>';
+    return;
+  }
+  $('hList').innerHTML = state.history.map(r => {
+    const st = r.restored ? '已还原' : (r.exists ? '在回收站' : '已清空');
+    const btn = (!r.restored && r.exists) ? '<button class="rowbtn" data-restore="' + esc(r.id) + '">还原</button>' : '';
+    return '<div class="hrow"><div class="grow">' +
+      '<div class="nm2">' + esc(r.name) + '</div>' +
+      '<div class="meta">' + esc(r.time) + ' · ' + human(r.size) + ' · ' + st + '</div>' +
+      '</div>' + btn + '</div>';
+  }).join('');
+}
+$('btnHistory').onclick = openHistory;
+$('hClose').onclick = () => $('historyMask').classList.remove('on');
+
+document.addEventListener('click', async e => {
+  const id = e.target.dataset.restore;
+  if (!id) return;
+  e.target.disabled = true;
+  const d = await post('/api/restore', { id });
+  if (d.ok) { toast('已还原：' + d.name); await load(); await openHistory(); }
+  else { toast('还原失败：' + d.error); e.target.disabled = false; }
+});
+
+$('hPurge').onclick = async () => {
+  if (!confirm('清空回收站会永久删除其中所有内容，无法恢复。继续吗？')) return;
+  const d = await post('/api/purge', { confirm: true });
+  if (d.ok) { toast('已清空，释放 ' + human(d.freed)); await openHistory(); }
+  else { toast('清空失败：' + d.error); }
+};
+
+function openModal(action, names) {
+  state.pending = { action: action, names: names };
+  const isNm = action === 'node_modules';
+  $('mTitle').textContent = isNm ? '确认删除依赖包' : '确认移入回收站';
+  $('mSub').textContent = isNm
+    ? '只删除这些文件夹里的 node_modules，源码、图片、视频都会保留，需要时 npm install 即可重建。'
+    : '以下文件夹将连同里面的全部内容一起移入回收站。';
+  $('mList').innerHTML = names.map(n => {
+    const it = state.items.find(x => x.name === n) || { size: 0, nmSize: 0 };
+    return '<div class="mitem"><span class="l">' + esc(n) + '</span><span class="r">' + human(isNm ? it.nmSize : it.size) + '</span></div>';
+  }).join('');
+  $('mask').classList.add('on');
+}
+$('mCancel').onclick = () => { $('mask').classList.remove('on'); state.pending = null; };
+$('mask').onclick = e => { if (e.target.id === 'mask') { $('mask').classList.remove('on'); state.pending = null; } };
+$('detailMask').onclick = e => { if (e.target.id === 'detailMask') $('detailMask').classList.remove('on'); };
+$('historyMask').onclick = e => { if (e.target.id === 'historyMask') $('historyMask').classList.remove('on'); };
+
+$('mOk').onclick = async () => {
+  const p = state.pending;
+  if (!p) return;
+  $('mOk').disabled = true;
+  $('mOk').textContent = '处理中…';
+  try {
+    const d = await post('/api/action', { action: p.action, names: p.names });
+    $('mask').classList.remove('on');
+    state.pending = null;
+    if (d.errors && d.errors.length) toast('部分失败：' + d.errors.map(x => x.name + ' ' + x.error).join('；'));
+    else toast('已移入回收站，共 ' + human(d.freed));
+    await load();
+  } finally {
+    $('mOk').disabled = false;
+    $('mOk').textContent = '确认';
+  }
+};
+
+function applyHash() {
+  const m = location.hash.match(/^#detail=(.+)$/);
+  if (m) openDetail(decodeURIComponent(m[1]));
+}
+
+load().then(applyHash);
+</script>
+</body>
+</html>

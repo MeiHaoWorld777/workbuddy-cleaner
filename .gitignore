@@ -1,0 +1,7 @@
+# 运行时产物
+audit.log
+__pycache__/
+*.py[cod]
+
+# 系统文件
+.DS_Store
