@@ -16,7 +16,7 @@ description: >-
 description_zh: 扫描并清理 WorkBuddy 任务残留文件夹，支持文件明细、删除记录与一键还原。
 description_en: Scans and cleans leftover WorkBuddy task folders, with file breakdown, history, and one-click restore.
 category: system
-version: "2.2.0"
+version: "2.2.1"
 author: "MeiHaoWorld777"
 disable-model-invocation: false
 ---
@@ -191,7 +191,7 @@ python3 scripts/wbclean.py delete <文件夹名> --node-modules
 - **七条安全红线**（改动不得违反，例如不得引入 `rm`、销毁只能有一个入口）
 - 三类常见改造的具体步骤：新增清理目标、改输出样式、加子命令
 - 换系统要改的位置清单（禁用目录、任务库路径、打开文件管理器、控制台编码、启动脚本）
-- 自检方法：`python3 tests/test_wbclean.py`（17 个用例，改完必须全绿）
+- 自检方法：`python3 tests/test_wbclean.py`（23 个用例，改完必须全绿）
 
 改造前先跑一遍测试确认基线正常，改造后必须再跑一次。**不要为了省事绕过 `resolve_target()`，也不要给 `purge` 加跳过确认的开关。**
 

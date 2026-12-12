@@ -14,9 +14,12 @@
 """
 
 import importlib.util
+import json
+import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -234,6 +237,45 @@ class WbcleanTest(unittest.TestCase):
         self.assertEqual(len(items), len(self.m.DEMO_ITEMS))
         self.assertTrue(all("示例任务" in i["task"] for i in items))
         self.assertTrue(all(i["path"].startswith("/Users/demo/") for i in items))
+
+
+    # ---------- 修复回归 ----------
+
+    def test_top_files_skips_node_modules(self):
+        """文件明细不能把依赖包里的文件混进「最大的文件」。"""
+        self.make_folder("proj", {"src/a.js": 10, "node_modules/pkg/huge.js": 5000})
+        files = self.m.top_files(self.root / "proj", 5)
+        rels = [f["rel"].replace("\\", "/") for f in files]
+        self.assertTrue(all("node_modules" not in r for r in rels), rels)
+        self.assertTrue(any(r.endswith("a.js") for r in rels), rels)
+
+    def test_restore_rejects_tampered_record(self):
+        """历史记录被改成工作区外的路径时，还原必须拒绝。"""
+        self.make_folder("tamper")
+        self.m.perform(self.root, "trash", ["tamper"], allow_many=True)
+        records = self.m.load_history()
+        records[0]["path"] = str(self.tmp / "elsewhere" / "tamper")
+
+        with open(self.m.HISTORY_FILE, "w", encoding="utf-8") as fh:
+            for rec in records:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+        result = self.m.restore(records[0]["id"])
+        self.assertFalse(result["ok"], "越界路径必须被拒绝")
+        self.assertFalse((self.tmp / "elsewhere" / "tamper").exists())
+
+    def test_purge_older_uses_deletion_time(self):
+        """--older 应按删除时间判断，而不是文件自身的修改时间。"""
+        self.make_folder("recent-delete")
+        self.m.perform(self.root, "trash", ["recent-delete"], allow_many=True)
+
+        rec = self.m.load_history()[0]
+        long_ago = time.time() - 90 * 86400
+        os.utime(rec["trash"], (long_ago, long_ago))  # 内容看起来很旧，但刚刚才删
+
+        result = self.m.purge(older_days=7, confirm=True)
+        self.assertEqual(result["removed"], [], "刚删除的项目不应被 --older 清掉")
+        self.assertEqual(len(list(self.m.TRASH_DIR.iterdir())), 1)
 
 
 if __name__ == "__main__":

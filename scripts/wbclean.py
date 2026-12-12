@@ -30,8 +30,9 @@ import unicodedata
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 
 HOME = Path.home()
 DEFAULT_ROOT = HOME / "WorkBuddy"
@@ -100,6 +101,15 @@ MAX_BATCH = 20           # 单次最多处理的文件夹数
 DEFAULT_TOP_FILES = 8    # 文件明细默认条数
 DEFAULT_GLOBAL_TOP = 15  # 全局大文件榜默认条数
 DEFAULT_MIN_SIZE_MB = 1  # 大文件榜默认只看 1 MB 以上的单个文件
+
+# 只有这些目录名才当作「可再生缓存」单独统计。
+# 其它隐藏目录（.workbuddy 的任务记忆、.git 的历史等）必须算作正常内容，
+# 否则会给出"这些可以直接删"的危险暗示。
+CACHE_DIR_NAMES = {
+    ".cache", ".tmp", ".temp", ".npm", ".pnpm-store", ".yarn",
+    ".gradle", ".next", ".nuxt", ".parcel-cache", ".turbo",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", "__pycache__",
+}
 
 # 演示数据：仅在 --demo 下使用，不读取、不修改任何真实文件。
 # 用途是让人在不冒风险的情况下预览界面，也方便截取文档配图。
@@ -252,10 +262,16 @@ def dir_size(path: Path):
     return total, count
 
 
-def top_files(path: Path, limit: int = DEFAULT_TOP_FILES):
-    """列出目录里最大的若干文件，带相对路径，供用户判断值不值得留。"""
+def top_files(path: Path, limit: int = DEFAULT_TOP_FILES, skip_node_modules: bool = True):
+    """列出目录里最大的若干文件，带相对路径，供用户判断值不值得留。
+
+    默认跳过 node_modules：里面的体积由「只删依赖包」单独处理，
+    混进榜单只会把真正的成果文件挤掉。
+    """
     files = []
-    for dirpath, _dirnames, filenames in os.walk(path):
+    for dirpath, dirnames, filenames in os.walk(path):
+        if skip_node_modules and "node_modules" in dirnames:
+            dirnames.remove("node_modules")
         for name in filenames:
             fp = os.path.join(dirpath, name)
             if os.path.islink(fp):
@@ -468,9 +484,11 @@ def workspace_top_files(root: Path, limit: int = DEFAULT_GLOBAL_TOP,
                 if d == "node_modules":
                     if not sub.is_symlink():
                         skipped_nm += dir_size(sub)[0]
-                elif d.startswith("."):
+                elif d in CACHE_DIR_NAMES:
                     hidden += dir_size(sub)[0]
                 else:
+                    # 其它隐藏目录（.workbuddy、.git 等）照常计入内容，
+                    # 不能一概当成可删缓存——.workbuddy 里存的是任务记忆。
                     keep.append(d)
             dirnames[:] = keep
 
@@ -578,6 +596,7 @@ def move_to_trash(root: Path, target: Path, kind: str = "folder") -> dict:
         "id": entry_id,
         "name": target.name,
         "path": str(target),
+        "root": str(root),
         "trash": str(dest),
         "size": size,
         "files": count,
@@ -604,13 +623,28 @@ def purge(older_days: int = 0, confirm: bool = False) -> dict:
     now = time.time()
     trash_real = Path(os.path.realpath(TRASH_DIR))
 
+    # 用「删除时间」判断新旧，而不是文件自身的 mtime。
+    # 否则 purge --older 7 会把「内容很旧、但昨天刚删」的项目误清掉。
+    deleted_at = {}
+    for rec in load_history():
+        trash_path = rec.get("trash")
+        ts = rec.get("ts")
+        if trash_path and isinstance(ts, (int, float)):
+            deleted_at[Path(trash_path).name] = float(ts)
+
+    cutoff = now - older_days * 86400 if older_days else None
+
     for child in TRASH_DIR.iterdir():
         if child.is_symlink():
             continue
         if Path(os.path.realpath(child)).parent != trash_real:
             continue
-        if older_days and (now - child.stat().st_mtime) < older_days * 86400:
-            continue
+        if cutoff is not None:
+            when = deleted_at.get(child.name)
+            if when is None:
+                when = child.stat().st_mtime
+            if when > cutoff:
+                continue
         size, _ = dir_size(child)
         shutil.rmtree(child)          # 只作用于本工具自己的回收站
         freed += size
@@ -634,6 +668,19 @@ def restore(entry_id: str) -> dict:
 
     src = Path(record["trash"])
     dest = Path(record["path"])
+
+    # 还原也要过一遍校验：记录被改过时，不能把回收站以外的东西搬出去。
+    trash_real = Path(os.path.realpath(TRASH_DIR))
+    if Path(os.path.realpath(src)).parent != trash_real:
+        return {"ok": False, "error": "记录指向的位置不在回收站内，已拒绝"}
+
+    # 放回的位置必须落在当初的工作区里（老记录没有 root 字段时退回用户主目录）
+    allowed = record.get("root")
+    allowed_real = Path(os.path.realpath(allowed)) if allowed else HOME.resolve()
+    dest_real = Path(os.path.realpath(dest))
+    if dest_real == allowed_real or allowed_real not in dest_real.parents:
+        return {"ok": False, "error": "记录的原路径不在工作区内，已拒绝：%s" % dest}
+
     if not src.exists():
         return {"ok": False, "error": "回收站里已经找不到该项目（可能已被清空）"}
     if dest.exists():
@@ -645,10 +692,13 @@ def restore(entry_id: str) -> dict:
 
     record["restored"] = True
     record["restored_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    # 先写临时文件再替换，避免中途出错把整份历史截断
     try:
-        with open(HISTORY_FILE, "w", encoding="utf-8") as fh:
+        tmp = HISTORY_FILE.with_suffix(".jsonl.tmp")
+        with open(tmp, "w", encoding="utf-8") as fh:
             for r in records:
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+        os.replace(str(tmp), str(HISTORY_FILE))
     except OSError:
         pass
 
@@ -736,7 +786,7 @@ class Handler(SimpleHTTPRequestHandler):
             for pair in self.path.split("?", 1)[1].split("&"):
                 if "=" in pair:
                     k, v = pair.split("=", 1)
-                    query[k] = v
+                    query[unquote(k)] = unquote(v)
 
         if path.startswith("/api/scan"):
             self._json({
@@ -843,6 +893,12 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def cmd_serve(root: Path, port: int, open_browser: bool, demo: bool = False) -> int:
+    if not (STATIC_DIR / "index.html").is_file():
+        print("找不到界面文件：%s" % (STATIC_DIR / "index.html"), file=sys.stderr)
+        print("网页模式需要完整的项目目录；命令行子命令（scan / topfiles / delete 等）不受影响。",
+              file=sys.stderr)
+        return 1
+
     Handler.root = root
     Handler.demo = demo
     try:
@@ -989,7 +1045,7 @@ def cmd_topfiles(root: Path, limit: int, min_mb: float, as_json: bool,
         print("另有依赖包 %s 未列入榜单（清理方式：delete <文件夹> --node-modules）"
               % human(data["skippedNm"]))
     if data["hidden"]:
-        print("另有隐藏目录 %s 未列入榜单（.cache/.tmp 这类可再生缓存，通常可以直接删）"
+        print("另有缓存目录 %s 未列入榜单（.cache/.tmp 这类可再生缓存，删前仍需自行确认）"
               % human(data["hidden"]))
     print("这里只做展示，不会删除任何东西。要清哪个文件夹：delete <文件夹名>")
     return 0

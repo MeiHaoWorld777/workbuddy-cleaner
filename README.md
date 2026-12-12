@@ -199,7 +199,7 @@ $ python3 scripts/wbclean.py files 2026-08-02-14-05-11
 
 想加清理目标、改输出样式，或者移植到别的系统，看 [docs/DEVELOPING.md](docs/DEVELOPING.md)——里面有数据流、代码分区表、七条安全红线，以及换系统要改的位置清单。
 
-改完跑一遍自检（17 个用例，纯标准库，不需要装东西）：
+改完跑一遍自检（23 个用例，纯标准库，不需要装东西）：
 
 ```bash
 python3 tests/test_wbclean.py
